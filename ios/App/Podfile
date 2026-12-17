@@ -16,7 +16,10 @@ end
 
 target 'App' do
   capacitor_pods
-  # Add your Pods here
+  # CapacitorCommunityAdmob depends on WebViewNativeUIEngine, which is not
+  # published to CocoaPods Trunk; it ships inside the npm package installed
+  # with @capacitor-community/admob, so declare it as a local pod.
+  pod 'WebViewNativeUIEngine', :path => '../../node_modules/@webview-native-ui/engine'
 end
 
 post_install do |installer|
