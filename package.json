@@ -1,0 +1,16 @@
+{
+  "name": "rueda-de-la-suerte",
+  "version": "1.0.0",
+  "description": "Rueda de la Suerte - spin the wheel name picker",
+  "main": "index.js",
+  "author": "Marvelous Auto Mall LLC",
+  "license": "ISC",
+  "dependencies": {
+    "@capacitor-community/admob": "^8.0.0",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/ios": "^8.7.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.1"
+  }
+}

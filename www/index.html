@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rueda de la Suerte</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:linear-gradient(160deg,#1a0533,#3b0764 55%,#701a75);color:#fff;min-height:100vh;padding:env(safe-area-inset-top) 16px 90px}
+h1{text-align:center;margin:18px 0 4px;font-size:30px}
+.sub{text-align:center;opacity:.85;margin:0 0 14px}
+.wheelwrap{position:relative;width:min(88vw,420px);margin:0 auto}
+canvas#wheel{width:100%;aspect-ratio:1;display:block}
+.pointer{position:absolute;top:-6px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:16px solid transparent;border-right:16px solid transparent;border-top:28px solid #fbbf24;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));z-index:2;transition:transform .05s}
+#spinBtn{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:96px;height:96px;border-radius:50%;border:5px solid #fff;background:#dc2626;color:#fff;font-weight:800;font-size:19px;box-shadow:0 6px 20px rgba(0,0,0,.45);cursor:pointer}
+#spinBtn:disabled{opacity:.6}
+.panel{max-width:520px;margin:18px auto 0;background:rgba(255,255,255,.1);border-radius:16px;padding:14px}
+label{font-weight:700;display:block;margin-bottom:8px}
+textarea{width:100%;min-height:130px;border:0;border-radius:10px;padding:10px;font-size:17px;resize:vertical}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.row button{flex:1;padding:12px 8px;border:0;border-radius:10px;font-weight:700;font-size:15px;background:#fff;color:#3b0764;cursor:pointer}
+#winners{margin-top:12px;font-size:15px;line-height:1.5}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;z-index:10;padding:20px}
+.modal.open{display:flex}
+.card{background:#fff;color:#1f2937;border-radius:20px;padding:26px;text-align:center;max-width:360px;width:100%}
+.card .trophy{font-size:52px}.card h2{margin:6px 0;font-size:20px;color:#6b7280}
+.card .winner{font-size:34px;font-weight:900;margin:4px 0 18px;word-break:break-word}
+.card button{display:block;width:100%;padding:14px;margin-top:9px;border:0;border-radius:12px;font-weight:800;font-size:16px;cursor:pointer}
+.primary{background:#dc2626;color:#fff}.secondary{background:#f3f4f6;color:#111827}
+#confetti{position:fixed;inset:0;pointer-events:none;z-index:9}
+</style>
+</head>
+<body>
+<h1>🎡 Rueda de la Suerte</h1>
+<p class="sub">Escribe los nombres y gira la rueda</p>
+<div class="wheelwrap">
+  <div class="pointer" id="pointer"></div>
+  <canvas id="wheel" width="840" height="840"></canvas>
+  <button id="spinBtn">¡GIRAR!</button>
+</div>
+<div class="panel">
+  <label for="names">Nombres (uno por línea)</label>
+  <textarea id="names">Ana
+Carlos
+María
+José
+Lucía
+Pedro
+Sofía
+Diego</textarea>
+  <div class="row">
+    <button id="shuffleBtn">🔀 Mezclar</button>
+    <button id="sortBtn">🔤 Ordenar A–Z</button>
+    <button id="clearBtn">🗑️ Borrar</button>
+    <button id="soundBtn">🔊 Sonido</button>
+  </div>
+  <div id="winners"></div>
+</div>
+<canvas id="confetti"></canvas>
+<div class="modal" id="modal">
+  <div class="card">
+    <div class="trophy">🏆</div><h2>¡Ganador!</h2>
+    <div class="winner" id="winnerName"></div>
+    <button class="primary" id="removeBtn">Quitar ganador y seguir</button>
+    <button class="secondary" id="againBtn">Girar otra vez</button>
+    <button class="secondary" id="closeBtn">Cerrar</button>
+  </div>
+</div>
+<script>
+// ===== AdMob (replace TEST IDs with Malvin's real IDs before App Store submission) =====
+const ADMOB_BANNER_ID = "ca-app-pub-3940256099942544/2934735716"; // Google TEST banner iOS
+async function initAds(){
+  try{
+    const AdMob = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.AdMob;
+    if(!AdMob) return;
+    await AdMob.initialize({ requestTrackingAuthorization: true });
+    await AdMob.showBanner({ adId: ADMOB_BANNER_ID, adSize: "ADAPTIVE_BANNER", position: "BOTTOM_CENTER", margin: 0 });
+  }catch(e){ console.log("AdMob:", e); }
+}
+window.addEventListener("load", initAds);
+
+// ===== Wheel =====
+const COLORS=["#ef4444","#f97316","#f59e0b","#84cc16","#22c55e","#14b8a6","#06b6d4","#3b82f6","#6366f1","#a855f7","#ec4899","#f43f5e"];
+const cv=document.getElementById("wheel"),ctx=cv.getContext("2d");
+const namesEl=document.getElementById("names"),spinBtn=document.getElementById("spinBtn"),pointer=document.getElementById("pointer");
+let rotation=0,spinning=false,soundOn=true,winners=[],lastWinner=null,lastTickIndex=-1;
+let audioCtx=null;
+function entries(){return namesEl.value.split("\n").map(s=>s.trim()).filter(Boolean)}
+function draw(){
+  const list=entries(),n=Math.max(list.length,1),cx=420,cy=420,r=405,seg=2*Math.PI/n;
+  ctx.clearRect(0,0,840,840);
+  for(let i=0;i<n;i++){
+    const a=rotation+i*seg;
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.arc(cx,cy,r,a,a+seg);ctx.closePath();
+    ctx.fillStyle=COLORS[i%COLORS.length];ctx.fill();
+    ctx.strokeStyle="#fff";ctx.lineWidth=4;ctx.stroke();
+    if(list[i]){
+      ctx.save();ctx.translate(cx,cy);ctx.rotate(a+seg/2);
+      ctx.textAlign="right";ctx.fillStyle="#fff";ctx.font="bold "+(n>16?26:n>10?32:38)+"px -apple-system,sans-serif";
+      ctx.shadowColor="rgba(0,0,0,.45)";ctx.shadowBlur=4;
+      ctx.fillText(list[i].slice(0,22),r-22,12);ctx.restore();
+    }
+  }
+  ctx.beginPath();ctx.arc(cx,cy,r,0,2*Math.PI);ctx.strokeStyle="#fbbf24";ctx.lineWidth=10;ctx.stroke();
+}
+function ensureAudio(){ if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)(); if(audioCtx.state==="suspended") audioCtx.resume(); }
+function tone(freq,dur,type,vol,when){
+  if(!soundOn) return; ensureAudio();
+  const t=audioCtx.currentTime+(when||0),o=audioCtx.createOscillator(),g=audioCtx.createGain();
+  o.type=type||"square";o.frequency.value=freq;
+  g.gain.setValueAtTime(vol||0.15,t);g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+  o.connect(g).connect(audioCtx.destination);o.start(t);o.stop(t+dur);
+}
+function tick(){ tone(1400,0.045,"square",0.12); pointer.style.transform="translateX(-50%) rotate(-14deg)"; setTimeout(()=>pointer.style.transform="translateX(-50%)",45); }
+function fanfare(){ [523,659,784,1047,784,1047].forEach((f,i)=>tone(f,i===5?0.55:0.18,"triangle",0.22,i*0.14)); }
+function confetti(){
+  const c=document.getElementById("confetti"),x=c.getContext("2d");
+  c.width=innerWidth;c.height=innerHeight;
+  const parts=Array.from({length:140},()=>({x:Math.random()*c.width,y:-20-Math.random()*c.height*0.4,w:6+Math.random()*7,h:9+Math.random()*8,vy:2.5+Math.random()*3.5,vx:-1.5+Math.random()*3,r:Math.random()*Math.PI,color:COLORS[Math.floor(Math.random()*COLORS.length)]}));
+  const start=performance.now();
+  (function frame(now){
+    x.clearRect(0,0,c.width,c.height);
+    parts.forEach(p=>{p.y+=p.vy;p.x+=p.vx;p.r+=0.06;x.save();x.translate(p.x,p.y);x.rotate(p.r);x.fillStyle=p.color;x.fillRect(-p.w/2,-p.h/2,p.w,p.h);x.restore();});
+    if(now-start<2800) requestAnimationFrame(frame); else x.clearRect(0,0,c.width,c.height);
+  })(start);
+}
+function spin(){
+  const list=entries();
+  if(spinning||list.length<2){ if(list.length<2) alert("Escribe al menos 2 nombres."); return; }
+  ensureAudio(); spinning=true; spinBtn.disabled=true;
+  document.getElementById("modal").classList.remove("open");
+  const seg=2*Math.PI/list.length;
+  const winnerIdx=Math.floor(Math.random()*list.length);
+  // Pointer is at top (-PI/2). Land center of winner segment there.
+  const targetMod=-Math.PI/2-(winnerIdx+0.5)*seg;
+  const currentMod=((rotation%(2*Math.PI))+2*Math.PI)%(2*Math.PI);
+  let delta=((targetMod-currentMod)%(2*Math.PI)+2*Math.PI)%(2*Math.PI);
+  const total=rotation+Math.PI*2*6+delta, startRot=rotation, dur=5200, start=performance.now();
+  lastTickIndex=-1;
+  (function frame(now){
+    const t=Math.min((now-start)/dur,1), ease=1-Math.pow(1-t,4);
+    rotation=startRot+(total-startRot)*ease; draw();
+    const idx=Math.floor(((-Math.PI/2-rotation)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)/seg);
+    if(idx!==lastTickIndex){ lastTickIndex=idx; if(t<0.995) tick(); }
+    if(t<1) requestAnimationFrame(frame);
+    else{
+      spinning=false; spinBtn.disabled=false; lastWinner=list[winnerIdx];
+      winners.unshift(lastWinner); renderWinners(); fanfare(); confetti();
+      document.getElementById("winnerName").textContent=lastWinner;
+      document.getElementById("modal").classList.add("open");
+    }
+  })(start);
+}
+function renderWinners(){
+  document.getElementById("winners").innerHTML=winners.length?("<b>🏆 Ganadores:</b> "+winners.map(w=>w.replace(/</g,"&lt;")).join(", ")):"";
+}
+spinBtn.onclick=spin;
+namesEl.addEventListener("input",draw);
+document.getElementById("shuffleBtn").onclick=()=>{const a=entries();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}namesEl.value=a.join("\n");draw();};
+document.getElementById("sortBtn").onclick=()=>{namesEl.value=entries().sort((a,b)=>a.localeCompare(b,"es")).join("\n");draw();};
+document.getElementById("clearBtn").onclick=()=>{namesEl.value="";draw();};
+document.getElementById("soundBtn").onclick=e=>{soundOn=!soundOn;e.target.textContent=soundOn?"🔊 Sonido":"🔇 Silencio";if(soundOn)tone(880,0.15,"triangle",0.2);};
+document.getElementById("closeBtn").onclick=()=>document.getElementById("modal").classList.remove("open");
+document.getElementById("againBtn").onclick=spin;
+document.getElementById("removeBtn").onclick=()=>{
+  const a=entries(),i=a.indexOf(lastWinner); if(i>=0)a.splice(i,1);
+  namesEl.value=a.join("\n");draw();document.getElementById("modal").classList.remove("open");
+};
+document.addEventListener("pointerdown",ensureAudio,{once:true});
+draw();
+</script>
+</body>
+</html>
